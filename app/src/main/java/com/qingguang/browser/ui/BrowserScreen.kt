@@ -56,8 +56,10 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Code
@@ -710,10 +712,14 @@ private fun TabPanel(
     onDismiss: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    // 排序模式：平铺列表 + 长按拖动，避免拖拽过程中切换分组视图导致抖动
+    var sortMode by remember { mutableStateOf(false) }
     val tabSettings = (LocalContext.current.applicationContext as App).settings
     var groupToClose by remember { mutableStateOf<List<TabSummary>?>(null) }
     // 拖拽排序：复用书签页那套 reorderable 模组，长按后拖动
-    val sortItems = remember { mutableStateListOf<TabSummary>() }
+    val sortItems = remember {
+        mutableStateListOf<TabSummary>().apply { addAll(controller.tabList) }
+    }
     val reorderState = org.burnoutcrew.reorderable.rememberReorderableLazyListState(
         onMove = { from, to ->
             val fromId = from.key as? String
@@ -744,15 +750,16 @@ private fun TabPanel(
             controller.reorderTabs(sortItems.map { it.id })
         }
     }
-    val grouped = tabSettings.tabGroupBySite && query.isBlank() && !dragging
-    val filtered = remember(query, controller.tabList) {
-        val keyword = query.trim()
-        if (keyword.isEmpty()) controller.tabList
-        else controller.tabList.filter {
+    // 拖动时不要再切换布局（否则列表整体重排引起抖动）；分组视图与排序模式互斥
+    val grouped = tabSettings.tabGroupBySite && query.isBlank() && !sortMode
+    // 列表始终以 sortItems 为准，拖动时顺序实时变化，能直接看到落点
+    val keyword = query.trim()
+    val filtered: List<TabSummary> =
+        if (keyword.isEmpty()) sortItems.toList()
+        else sortItems.filter {
             it.title.contains(keyword, ignoreCase = true) ||
                 it.url.contains(keyword, ignoreCase = true)
         }
-    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // 面板高度由用户设置决定，但不超过可用高度（留出一点顶部空间，保证还能点空白关闭）
         val panelMax = minOf(tabSettings.tabPanelHeight.dp, maxHeight - 48.dp)
@@ -792,6 +799,17 @@ private fun TabPanel(
                         color = colors.content,
                         modifier = Modifier.weight(1f)
                     )
+                    // 分组显示时长按无法拖动，提供「排序」模式用于拖拽调整顺序
+                    if (tabSettings.tabGroupBySite && controller.tabCount >= 2 && query.isBlank()) {
+                        IconButton(onClick = { sortMode = !sortMode }) {
+                            Icon(
+                                if (sortMode) Icons.Filled.Check else Icons.Filled.DragHandle,
+                                contentDescription = if (sortMode) "完成排序" else "排序",
+                                tint = colors.content.copy(alpha = 0.7f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                     IconButton(onClick = onDismiss) {
                         Icon(
                             Icons.Filled.Close,
